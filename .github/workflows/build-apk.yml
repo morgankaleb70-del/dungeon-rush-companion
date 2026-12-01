@@ -22,9 +22,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.9.3'
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
+      - name: Clean and build debug APK
+        run: gradle clean assembleDebug
+      - name: Verify overlay permission is inside APK
+        shell: bash
+        run: |
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          "$AAPT" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee apk-permissions.txt
+          grep -q "android.permission.SYSTEM_ALERT_WINDOW" apk-permissions.txt
+      - name: Upload verified APK
         uses: actions/upload-artifact@v6
         with:
           name: dungeon-gear-debug-apk
