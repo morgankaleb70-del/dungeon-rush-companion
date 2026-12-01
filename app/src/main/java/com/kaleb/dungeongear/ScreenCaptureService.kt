@@ -7,6 +7,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -16,6 +20,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -26,7 +33,12 @@ class ScreenCaptureService : Service() {
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var worker: HandlerThread? = null
-    private var handled = false
+    private var overlay: TextView? = null
+    private var windowManager: WindowManager? = null
+    private var recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private var lastProcessedAt = 0L
+    private var processing = false
+    private var stopped = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,7 +47,7 @@ class ScreenCaptureService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("Dungeon Gear Optimizer")
-            .setContentText("Reading the approved screen capture")
+            .setContentText("Continuous, read-only screen reading is active")
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
@@ -47,14 +59,48 @@ class ScreenCaptureService : Service() {
         if (data == null) { stopSelf(); return START_NOT_STICKY }
 
         try {
+            showOverlay()
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, data)
             beginCapture()
         } catch (e: Exception) {
-            sendResult("Screen capture could not start: ${e.localizedMessage}")
+            updateOverlay("Capture error")
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    private fun showOverlay() {
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val panel = TextView(this).apply {
+            text = "GEAR SCAN  •  waiting…"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setPadding(10, 7, 10, 7)
+            alpha = 0.88f
+            background = GradientDrawable().apply {
+                setColor(Color.argb(205, 18, 24, 38))
+                cornerRadius = 12f
+                setStroke(1, Color.argb(150, 150, 170, 200))
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 12
+            y = 150
+        }
+        windowManager?.addView(panel, params)
+        overlay = panel
+    }
+
+    private fun updateOverlay(message: String) {
+        Handler(mainLooper).post { overlay?.text = message.take(100) }
     }
 
     private fun beginCapture() {
@@ -64,16 +110,22 @@ class ScreenCaptureService : Service() {
         val density = metrics.densityDpi
         worker = HandlerThread("GearScreenOCR").also { it.start() }
         val handler = Handler(worker!!.looper)
-        reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { cleanup() }
         }, handler)
         display = projection?.createVirtualDisplay("GearOptimizerCapture", width, height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, handler)
         reader?.setOnImageAvailableListener({ source ->
-            if (handled) return@setOnImageAvailableListener
             val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
-            handled = true
+            val now = System.currentTimeMillis()
+            if (processing || now - lastProcessedAt < 1800L) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            processing = true
+            lastProcessedAt = now
+            var bitmap: Bitmap? = null
             try {
                 val plane = image.planes[0]
                 val buffer = plane.buffer
@@ -82,22 +134,25 @@ class ScreenCaptureService : Service() {
                 val rowPadding = rowStride - pixelStride * width
                 val padded = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888)
                 padded.copyPixelsFromBuffer(buffer)
-                val bitmap = Bitmap.createBitmap(padded, 0, 0, width, height)
+                bitmap = Bitmap.createBitmap(padded, 0, 0, width, height)
                 padded.recycle()
                 image.close()
-                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 recognizer.process(InputImage.fromBitmap(bitmap, 0))
-                    .addOnSuccessListener { result -> sendResult(result.text) }
-                    .addOnFailureListener { error -> sendResult("OCR failed: ${error.localizedMessage}") }
+                    .addOnSuccessListener { result ->
+                        val text = result.text.replace("\n", " ").trim()
+                        updateOverlay(if (text.isBlank()) "GEAR SCAN  •  no text yet" else "GEAR SCAN  •  reading screen")
+                        sendResult(text)
+                    }
+                    .addOnFailureListener { updateOverlay("GEAR SCAN  •  reading…") }
                     .addOnCompleteListener {
-                        recognizer.close()
-                        bitmap.recycle()
-                        cleanup()
+                        bitmap?.recycle()
+                        processing = false
                     }
             } catch (e: Exception) {
-                image.close()
-                sendResult("Could not process captured screen: ${e.localizedMessage}")
-                cleanup()
+                try { image.close() } catch (_: Exception) {}
+                bitmap?.recycle()
+                processing = false
+                updateOverlay("GEAR SCAN  •  retrying")
             }
         }, handler)
     }
@@ -107,13 +162,23 @@ class ScreenCaptureService : Service() {
     }
 
     private fun cleanup() {
+        if (stopped) return
+        stopped = true
         try { reader?.setOnImageAvailableListener(null, null) } catch (_: Exception) {}
         display?.release(); display = null
         reader?.close(); reader = null
         projection?.stop(); projection = null
         worker?.quitSafely(); worker = null
+        try { overlay?.let { windowManager?.removeView(it) } } catch (_: Exception) {}
+        overlay = null
+        recognizer.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    override fun onDestroy() {
+        cleanup()
+        super.onDestroy()
     }
 
     private fun createNotificationChannel() {
