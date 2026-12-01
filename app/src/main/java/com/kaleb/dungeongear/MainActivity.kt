@@ -16,6 +16,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private val captureRequest = 4102
+    private var waitingForOverlaySettings = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,13 +38,13 @@ class MainActivity : Activity() {
             text = "Start screen reading"
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    status.text = "Allow Dungeon Gear Optimizer to display over other apps, then return here and tap Start again."
+                    waitingForOverlaySettings = true
+                    status.text = "Enable Display over other apps. Return here and screen sharing will start automatically."
                     val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:$packageName"))
                     startActivity(intent)
                 } else {
-                    val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                    startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
+                    launchScreenCapture()
                 }
             }
         })
@@ -52,6 +53,26 @@ class MainActivity : Activity() {
         root.addView(text("EXP: Triple Hit Chance 100% · Ranged Defense 180–200% · Melee Defense 180–200% · Mega Crit Chance 35–40%", 14f, Color.LTGRAY))
         root.addView(text("Read-only: the app does not tap, control, or change Dungeon Rush. The overlay and screen capture are visible Android permissions; game rules and anti-cheat compatibility are not guaranteed.", 13f, Color.LTGRAY))
         setContentView(scroll)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (waitingForOverlaySettings && Settings.canDrawOverlays(this)) {
+            waitingForOverlaySettings = false
+            launchScreenCapture()
+        }
+    }
+
+    private fun launchScreenCapture() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        if (Build.VERSION.SDK_INT >= 34) {
+            val config = android.media.projection.MediaProjectionConfig.createConfigForUserChoice()
+            status.text = "Choose Dungeon Rush in the Android sharing picker, not the full screen."
+            startActivityForResult(manager.createScreenCaptureIntent(config), captureRequest)
+        } else {
+            status.text = "Approve screen sharing. This Android version may capture the full screen."
+            startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
+        }
     }
 
     @Deprecated("Uses the system screen-capture consent result")
