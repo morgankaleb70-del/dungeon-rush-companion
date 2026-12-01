@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dungeon Rush — Gear Optimizer</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--panel2:#1b2740;--line:#2b3a59;--text:#edf2ff;--muted:#9eacc8;--accent:#83a7ff;--good:#65d6a2;--warn:#f3c66b;--bad:#ff8585}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0b1020,#111a2d 60%,#10172a);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:28px max(20px,calc((100vw - 1180px)/2));border-bottom:1px solid var(--line);background:#0d1426cc}
+h1{margin:0;font-size:clamp(24px,4vw,34px)}header p{margin:6px 0 0;color:var(--muted)}
+main{max-width:1180px;margin:24px auto;padding:0 18px 60px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+button,.tab{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px 14px;border-radius:10px;cursor:pointer;font:inherit}
+button:hover,.tab:hover{border-color:var(--accent)}.tab.active{background:#29406c;border-color:var(--accent)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 10px}
+.note{color:var(--muted);font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.gear{background:#111a2c;border:1px solid var(--line);border-radius:13px;padding:14px}
+.gear-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.gear-head input{font-weight:700;max-width:170px}
+input,select{width:100%;min-width:0;background:#0c1425;border:1px solid var(--line);border-radius:8px;padding:9px;color:var(--text);font:inherit}
+input:focus,select:focus{outline:2px solid #83a7ff66;border-color:var(--accent)}
+.stat-row{display:grid;grid-template-columns:minmax(0,1fr) 92px 30px;gap:7px;margin:7px 0;align-items:center}
+.stat-row button{padding:4px 8px;color:var(--bad)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.primary{background:#34548d;border-color:#6f98ed}.danger{border-color:#804b55;color:#ffb1b1}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.metric{background:#111a2c;border:1px solid var(--line);border-radius:12px;padding:13px}.metric strong{display:block;font-size:21px}.metric small{color:var(--muted)}
+.progress{height:7px;background:#29344a;border-radius:9px;overflow:hidden;margin-top:9px}.progress span{display:block;height:100%;background:var(--accent)}
+.status{font-size:12px;color:var(--muted)}.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.target-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 110px;gap:9px;align-items:center;padding:9px 0;border-bottom:1px solid #26334d}
+.target-row:last-child{border:0}.target-row label{font-weight:600}.target-row small{display:block;color:var(--muted);font-weight:400}
+.hidden{display:none!important}.section-title{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
+@media(max-width:560px){.target-row{grid-template-columns:1fr 1fr}.target-row label{grid-column:1/-1}.stat-row{grid-template-columns:minmax(0,1fr) 82px 28px}}
+</style>
+</head>
+<body>
+<header><h1>Dungeon Rush Gear Optimizer</h1><p>Build and compare your ranged DPS gear and EXP setup.</p></header>
+<main>
+<div class="tabs">
+<button class="tab active" data-tab="gear">Gear inventory</button>
+<button class="tab" data-tab="dps">Ranged DPS targets</button>
+<button class="tab" data-tab="exp">EXP targets</button>
+<button class="tab" data-tab="compare">Build summary</button>
+</div>
+<section id="gear" class="view">
+<div class="panel">
+<div class="section-title"><div><h2>Equipped gear</h2><div class="note">Enter the stats shown on each equipped item. Any stat can be assigned to any gear piece.</div></div><button id="addGear">+ Add gear piece</button></div>
+<div id="gearGrid" class="grid"></div>
+<div class="actions"><button class="primary" id="save">Save on this device</button><button id="load">Load saved build</button><button class="danger" id="reset">Reset entries</button></div>
+<div class="note" id="saveNote" aria-live="polite">Your entries stay in this browser when you save.</div>
+</div>
+</section>
+<section id="dps" class="view hidden">
+<div class="panel"><h2>Ranged DPS target ranges</h2><p class="note">These are your target ranges, kept separate from EXP stats. Edit them if your goals change.</p><div id="dpsTargets"></div></div>
+</section>
+<section id="exp" class="view hidden">
+<div class="panel"><h2>EXP target ranges</h2><p class="note">EXP stats are evaluated separately from your ranged DPS build.</p><div id="expTargets"></div></div>
+</section>
+<section id="compare" class="view hidden">
+<div class="panel"><h2>Current build totals</h2><p class="note">Totals are added from the stat values entered across all gear pieces.</p><div id="summary"></div></div>
+<div class="panel"><h2>Compare a possible replacement</h2><p class="note">Enter the stats on a new item. Choose which equipped piece it would replace to see the new totals.</p>
+<div class="grid"><label>Replace gear piece<select id="replaceGear"></select></label><label>New item name<input id="candidateName" placeholder="New item"></label></div>
+<div id="candidateStats"></div><div class="actions"><button id="addCandidateStat">+ Add stat</button><button class="primary" id="compareBtn">Compare replacement</button></div><div id="comparison" class="note" aria-live="polite"></div>
+</div>
+</section>
+<footer>Gear stats are entered manually. No gameplay actions or automation are performed.</footer>
+</main>
+<script>
+const DPS=[['Critical Damage',350,400],['Attack Speed',220,260],['Lifesteal',50,60],['Health',35,45],['Critical Chance',50,60],['Ranged Damage',50,60]];
+const EXP=[['Triple Hit Chance',100,100],['Ranged Defense',180,200],['Melee Defense',180,200],['Mega Crit Chance',35,40]];
+const initial=[['Bow',3],['Helmet',3],['Gear 3',3],['Gear 4',3],['Gear 5',3],['Gear 6',3],['Wings',5],['Cape',2]];
+let gear=initial.map(([name,slots])=>({name,stats:Array.from({length:slots},()=>({stat:'',value:''}))}));
+let candidate=[{stat:'',value:''}];
+const $=id=>document.getElementById(id);
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function renderGear(){ $('gearGrid').innerHTML=gear.map((g,i)=>`<article class="gear"><div class="gear-head"><input aria-label="Gear name" value="${esc(g.name)}" data-name="${i}"><button class="danger" data-remove-gear="${i}" title="Remove gear">×</button></div><div class="note">${g.stats.length} stat slots</div>${g.stats.map((s,j)=>statEditor(s,`g-${i}-${j}`)).join('')}<div class="actions"><button data-add-slot="${i}">+ Add slot</button></div></article>`).join('');}
+function statEditor(s,key){return `<div class="stat-row"><input placeholder="Stat name (e.g. Attack Speed)" value="${esc(s.stat)}" data-stat="${key}"><input type="number" step="0.01" placeholder="%" value="${esc(s.value)}" data-value="${key}"><button data-remove-stat="${key}" title="Remove stat">×</button></div>`;}
+function renderTargets(id,list){$(id).innerHTML=list.map(([n,a,b])=>`<div class="target-row"><label>${n}<small>Target range</small></label><input type="number" step=".01" value="${a}" data-target="${id}|${n}|0" aria-label="${n} minimum"><input type="number" step=".01" value="${b}" data-target="${id}|${n}|1" aria-label="${n} maximum"></div>`).join('');}
+function totals(items=gear){let out={};items.forEach(g=>g.stats.forEach(s=>{let n=s.stat.trim(),v=Number(s.value);if(n&&s.value!==''&&Number.isFinite(v))out[n]=(out[n]||0)+v;}));return out;}
+function targetView(list,kind){let t=totals(),html='<div class="summary">';list.forEach(([n,min,max])=>{let v=t[n]||0,p=Math.min(100,max>0?v/max*100:0),cls=v>=min&&v<=max?'good':v>max?'warn':'bad',label=v<min?'Below target':v>max?'Above target':'In range';html+=`<div class="metric"><small>${kind} · ${n}</small><strong>${v.toFixed(2)}%</strong><span class="status ${cls}">${label} · target ${min}–${max}%</span><div class="progress"><span style="width:${p}%"></span></div></div>`;});return html+'</div>';}
+function renderSummary(){$('summary').innerHTML='<h3>Ranged DPS</h3>'+targetView(DPS,'DPS')+'<h3 style="margin-top:20px">EXP</h3>'+targetView(EXP,'EXP');}
+function renderCandidate(){$('candidateStats').innerHTML=candidate.map((s,i)=>statEditor(s,'c-'+i)).join('');}
+function updateSelect(){$('replaceGear').innerHTML=gear.map((g,i)=>`<option value="${i}">${esc(g.name)}</option>`).join('');}
+document.addEventListener('input',e=>{let d=e.target.dataset;if(d.name!==undefined)gear[+d.name].name=e.target.value; if(d.stat){let [type,a,b]=d.stat.split('-');let s=type==='c'?candidate[+a]:gear[+a].stats[+b];s.stat=e.target.value;}if(d.value){let [type,a,b]=d.value.split('-');let s=type==='c'?candidate[+a]:gear[+a].stats[+b];s.value=e.target.value;}if(d.target){let [id,n,k]=d.target.split('|'),arr=id==='dpsTargets'?DPS:EXP;let x=arr.find(x=>x[0]===n);x[+k]=Number(e.target.value)||0;}});
+document.addEventListener('click',e=>{let d=e.target.dataset;if(d.removeGear!==undefined){gear.splice(+d.removeGear,1);renderGear();updateSelect();}if(d.addSlot!==undefined){gear[+d.addSlot].stats.push({stat:'',value:''});renderGear();}if(d.removeStat){let [type,a,b]=d.removeStat.split('-');if(type==='c')candidate.splice(+a,1);else gear[+a].stats.splice(+b,1);renderGear();renderCandidate();} });
+$('addGear').onclick=()=>{gear.push({name:'New gear',stats:[{stat:'',value:''},{stat:'',value:''},{stat:'',value:''}]});renderGear();updateSelect();};
+$('addCandidateStat').onclick=()=>{candidate.push({stat:'',value:''});renderCandidate();};
+$('save').onclick=()=>{localStorage.setItem('drGearOptimizer',JSON.stringify({gear,DPS,EXP}));$('saveNote').textContent='Build saved in this browser.';};
+$('load').onclick=()=>{let x=localStorage.getItem('drGearOptimizer');if(!x){$('saveNote').textContent='No saved build found on this device.';return;}try{let v=JSON.parse(x);gear=v.gear||gear;DPS.splice(0,DPS.length,...(v.DPS||DPS));EXP.splice(0,EXP.length,...(v.EXP||EXP));renderAll();$('saveNote').textContent='Saved build loaded.';}catch{$('saveNote').textContent='Could not load saved data.';}};
+$('reset').onclick=()=>{if(confirm('Reset all entered gear and return to the starter slots?')){gear=initial.map(([name,slots])=>({name,stats:Array.from({length:slots},()=>({stat:'',value:''}))}));candidate=[{stat:'',value:''}];renderAll();$('comparison').textContent='';}};
+$('compareBtn').onclick=()=>{let idx=Number($('replaceGear').value),before=totals(),next=gear.map((g,i)=>i===idx?{...g,name:$('candidateName').value||'Replacement',stats:candidate}:g),after=totals(next);let names=new Set([...Object.keys(before),...Object.keys(after)]);let changes=[...names].map(n=>({n,old:before[n]||0,now:after[n]||0})).filter(x=>x.old!==x.now);$('comparison').innerHTML='<h3>Change in totals</h3>'+ (changes.length?changes.map(x=>`<div>${esc(x.n)}: ${x.old.toFixed(2)}% → <b>${x.now.toFixed(2)}%</b> (${(x.now-x.old)>0?'+':''}${(x.now-x.old).toFixed(2)}%)</div>`).join(''):'No valid stat changes entered.')+'<p class="note">This is a comparison only. It does not equip or save the replacement.</p>';};
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.view').forEach(x=>x.classList.toggle('hidden',x.id!==b.dataset.tab));if(b.dataset.tab==='compare')renderSummary();});
+function renderAll(){renderGear();renderTargets('dpsTargets',DPS);renderTargets('expTargets',EXP);renderCandidate();updateSelect();renderSummary();}
+renderAll();
+</script>
+</body></html>
