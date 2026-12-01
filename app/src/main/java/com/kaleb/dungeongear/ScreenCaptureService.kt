@@ -140,7 +140,7 @@ class ScreenCaptureService : Service() {
                 recognizer.process(InputImage.fromBitmap(bitmap, 0))
                     .addOnSuccessListener { result ->
                         val text = result.text.replace("\n", " ").trim()
-                        updateOverlay(if (text.isBlank()) "GEAR SCAN  •  no text yet" else "GEAR SCAN  •  reading screen")
+                        updateOverlay(if (text.isBlank()) "OCR: no text detected" else "OCR: " + text.take(75))
                         sendResult(text)
                     }
                     .addOnFailureListener { updateOverlay("GEAR SCAN  •  reading…") }
